@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tu juego de parejas</title>
+<style>
+:root{--fondo:#F7F5F1;--tinta:#1A1714;--suave:#6B6560;--linea:#DDD7CE;--acento:#C4693A;--carta:#FFFFFF;--hecha:#EAF0E6}
+@media (prefers-color-scheme:dark){:root{--fondo:#1A1714;--tinta:#F7F5F1;--suave:#B5ADA4;--linea:#3A3530;--carta:#26221E;--hecha:#2A3527}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:880px;margin:0 auto;padding:24px 16px 32px}
+h1{font:700 clamp(28px,6vw,44px)/1.1 Georgia,"Times New Roman",serif;margin:0 0 6px}
+.datos{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;color:var(--suave);margin:0 0 18px}
+.datos b{color:var(--tinta);font-variant-numeric:tabular-nums}
+button.otra{margin-left:auto;font:600 15px system-ui,sans-serif;background:var(--acento);color:#1A1714;border:0;border-radius:6px;padding:9px 14px;cursor:pointer}
+#tablero{display:grid;grid-template-columns:repeat(var(--cols,4),minmax(0,1fr));gap:10px}
+.c{position:relative;aspect-ratio:3/4;border:0;padding:0;background:none;cursor:pointer;perspective:800px;font:inherit;color:inherit}
+.c span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;border-radius:10px;backface-visibility:hidden;transition:transform .35s;overflow-wrap:break-word}
+.dorso{background:var(--acento);transform:rotateY(0)}
+.dorso::after{content:"";width:38%;aspect-ratio:1;border:3px solid var(--fondo);border-radius:50%;opacity:.55}
+.cara{background:var(--carta);border:1px solid var(--linea);transform:rotateY(180deg);font-size:clamp(13px,2.6vw,17px);font-weight:600}
+.cara.emoji{font-size:clamp(34px,9vw,58px);font-weight:400}
+.cara.larga{font-size:clamp(11px,2.1vw,14px);font-weight:500}
+.c.vista .dorso{transform:rotateY(-180deg)}
+.c.vista .cara{transform:rotateY(0)}
+.c.hecha .cara{background:var(--hecha);border-color:transparent}
+.c:focus-visible{outline:3px solid var(--acento);outline-offset:3px;border-radius:10px}
+#aviso{min-height:1.4em;margin:18px 0 0;font-weight:600}
+footer{margin-top:32px;color:var(--suave);font-size:13px}
+footer a{color:inherit}
+@media (min-width:640px){#tablero{gap:14px}}
+@media (prefers-reduced-motion:reduce){.c span{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<h1 id="titulo"></h1>
+<p class="datos"><span>Parejas: <b id="parejas">0</b></span><span>Movimientos: <b id="movs">0</b></span><span>Tiempo: <b id="tiempo">0:00</b></span><span id="record"></span><button class="otra" id="otra" type="button">Otra partida</button></p>
+<div id="tablero"></div>
+<p id="aviso" aria-live="polite"></p>
+<footer>Hecho con Tu juego · Cardan School · <a href="https://www.cardanschool.com/es?utm_source=tu-juego&amp;utm_medium=juego&amp;utm_campaign=adviento-2026">www.cardanschool.com</a></footer>
+</main>
+<script>
+// Tus cartas. Cada pareja es un texto (dos cartas iguales) o dos textos que van juntos: ['Agente', 'Una IA que hace tareas por ti'].
+const JUEGO = {
+  titulo: 'Palabras de la IA',
+  parejas: [
+    ['Prompt', 'Lo que le pides a la IA'],
+    ['Agente', 'Una IA que hace tareas por ti, paso a paso'],
+    ['Token', 'El trocito de texto con el que cuenta la IA'],
+    ['Contexto', 'Lo que la IA tiene delante al responder'],
+    ['Alucinación', 'Cuando la IA se inventa algo'],
+    ['Eval', 'Una prueba para saber si la IA lo hace bien'],
+  ],
+};
+
+// <logica> Sin DOM: la usan los tests.
+const MIN = 2, MAX = 12, LARGO = 60;
+function normalizar(j) {
+  const limpio = (t) => String(t ?? '').trim().slice(0, LARGO);
+  const parejas = (Array.isArray(j && j.parejas) ? j.parejas : [])
+    .map((p) => (Array.isArray(p) ? [limpio(p[0]), limpio(p[1] ?? p[0])] : [limpio(p), limpio(p)]))
+    .map(([a, b]) => [a || b, b || a])
+    .filter(([a]) => a)
+    .slice(0, MAX);
+  return { titulo: limpio(j && j.titulo) || 'Tu juego de parejas', parejas };
+}
+function repartir(parejas, azar = Math.random) {
+  const cartas = parejas.flatMap(([a, b], i) => [{ pareja: i, texto: a }, { pareja: i, texto: b }]);
+  for (let i = cartas.length - 1; i > 0; i--) {
+    const k = Math.floor(azar() * (i + 1));
+    [cartas[i], cartas[k]] = [cartas[k], cartas[i]];
+  }
+  return cartas;
+}
+function nuevo(cartas) { return { cartas, vistas: [], hechas: [], movimientos: 0 }; }
+// Devuelve el estado siguiente y qué ha pasado: nada, gira, pareja, fallo o fin.
+function pulsar(e, i) {
+  if (!e.cartas[i] || e.hechas.includes(i) || e.vistas.includes(i) || e.vistas.length === 2) return { e, que: 'nada' };
+  const vistas = [...e.vistas, i];
+  if (vistas.length === 1) return { e: { ...e, vistas }, que: 'gira' };
+  const movimientos = e.movimientos + 1;
+  const [a, b] = vistas;
+  if (e.cartas[a].pareja !== e.cartas[b].pareja) return { e: { ...e, vistas, movimientos }, que: 'fallo' };
+  const hechas = [...e.hechas, a, b];
+  return { e: { ...e, vistas: [], hechas, movimientos }, que: hechas.length === e.cartas.length ? 'fin' : 'pareja' };
+}
+function tapar(e) { return { ...e, vistas: [] }; }
+function columnas(n, ancho) { return n <= 8 || ancho < 640 ? 4 : 6; }
+function reloj(s) { return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function esEmoji(t) { return /^\p{Extended_Pictographic}/u.test(t) && [...t].length <= 4; }
+// </logica>
+
+if (typeof document !== 'undefined') {
+  const datos = normalizar(JUEGO);
+  const $ = (id) => document.getElementById(id);
+  const clave = 'tu-juego:' + datos.titulo;
+  let e, nodos, inicio, tic, espera;
+  const leer = () => { try { return Number(localStorage.getItem(clave)) || 0; } catch { return 0; } };
+  const guardar = (v) => { try { localStorage.setItem(clave, String(v)); } catch {} };
+  const pintarRecord = () => { const r = leer(); $('record').textContent = r ? 'Tu récord: ' + r + ' movimientos' : ''; };
+  const etiqueta = (i) => {
+    const c = nodos[i], visible = e.vistas.includes(i) || e.hechas.includes(i);
+    c.classList.toggle('vista', visible);
+    c.classList.toggle('hecha', e.hechas.includes(i));
+    c.setAttribute('aria-label', 'Carta ' + (i + 1) + ': ' + (visible ? e.cartas[i].texto : 'boca abajo'));
+  };
+  const pintar = () => {
+    nodos.forEach((_, i) => etiqueta(i));
+    $('movs').textContent = e.movimientos;
+    $('parejas').textContent = e.hechas.length / 2 + ' de ' + datos.parejas.length;
+  };
+  const empezar = () => {
+    clearInterval(tic); clearTimeout(espera); inicio = 0;
+    e = nuevo(repartir(datos.parejas));
+    $('tiempo').textContent = '0:00'; $('aviso').textContent = '';
+    const t = $('tablero'); t.textContent = '';
+    t.style.setProperty('--cols', columnas(e.cartas.length, innerWidth));
+    nodos = e.cartas.map((carta, i) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'c';
+      const dorso = document.createElement('span'); dorso.className = 'dorso';
+      const cara = document.createElement('span'); cara.className = 'cara';
+      if (esEmoji(carta.texto)) cara.classList.add('emoji'); else if (carta.texto.length > 18 || carta.texto.split(' ').some((p) => p.length > 9)) cara.classList.add('larga');
+      cara.textContent = carta.texto;
+      b.append(dorso, cara);
+      b.addEventListener('click', () => jugar(i));
+      t.append(b);
+      return b;
+    });
+    pintar(); pintarRecord();
+  };
+  const jugar = (i) => {
+    const r = pulsar(e, i);
+    if (r.que === 'nada') return;
+    e = r.e;
+    if (!inicio) { inicio = Date.now(); tic = setInterval(() => { $('tiempo').textContent = reloj(Math.floor((Date.now() - inicio) / 1000)); }, 500); }
+    if (r.que === 'fallo') espera = setTimeout(() => { e = tapar(e); pintar(); }, 900);
+    if (r.que === 'fin') {
+      clearInterval(tic);
+      const s = Math.floor((Date.now() - inicio) / 1000), antes = leer();
+      $('tiempo').textContent = reloj(s);
+      const nuevoRecord = !antes || e.movimientos < antes;
+      if (nuevoRecord) guardar(e.movimientos);
+      $('aviso').textContent = '¡Hecho! ' + e.movimientos + ' movimientos en ' + reloj(s) + (nuevoRecord && antes ? '. Nuevo récord.' : '.');
+      pintarRecord();
+    }
+    pintar();
+  };
+  document.title = datos.titulo + ' · Tu juego de parejas';
+  $('titulo').textContent = datos.titulo;
+  $('otra').addEventListener('click', empezar);
+  addEventListener('resize', () => $('tablero').style.setProperty('--cols', columnas(e.cartas.length, innerWidth)));
+  empezar();
+}
+</script>
+</body>
+</html>

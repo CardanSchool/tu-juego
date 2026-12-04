@@ -1,0 +1,14 @@
+{
+  "name": "tu-juego",
+  "version": "0.1.0",
+  "description": "Tu juego de parejas (memory) con las cartas que quieras, en un solo archivo HTML que escribe tu asistente.",
+  "license": "MIT",
+  "author": "Cardan School",
+  "homepage": "https://github.com/CardanSchool/tu-juego#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/CardanSchool/tu-juego.git" },
+  "keywords": ["memory", "juego-de-parejas", "ai-agents", "agents-md", "claude-code", "single-file", "no-dependencies"],
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test" }
+}
